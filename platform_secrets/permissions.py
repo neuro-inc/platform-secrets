@@ -33,24 +33,22 @@ class AdminPermissions:
     ) -> set[Permission]:
         missing: set[Permission] = set()
         try:
-            # Admin rejects raw delimiters, including empty queries and fragments.
-            if any(
-                "?" in permission.uri or "#" in permission.uri
+            candidates = [
+                AdminPermission.from_raw_uri(permission.uri, permission.action)
                 for permission in permissions
-            ):
-                raise ValueError(
-                    "Permission URIs must not contain a query or fragment."
-                )
+            ]
             # Keep each batch below Admin's request size limit.
-            for batch in batched(permissions, 100):
-                requested = [
-                    AdminPermission(permission.uri, permission.action)
-                    for permission in batch
-                ]
-                if for_listing:
-                    requested = [
-                        _listing_permission(permission) for permission in requested
-                    ]
+            for batch, candidate_batch in zip(
+                batched(permissions, 100), batched(candidates, 100), strict=True
+            ):
+                requested = (
+                    tuple(
+                        _listing_permission(permission)
+                        for permission in candidate_batch
+                    )
+                    if for_listing
+                    else candidate_batch
+                )
                 denied = set(
                     await self._client.get_missing_user_permissions(username, requested)
                 )
@@ -59,7 +57,7 @@ class AdminPermissions:
                     for permission, candidate in zip(batch, requested, strict=True)
                     if candidate in denied
                 )
-        except (ClientError, TimeoutError, ValueError, KeyError, TypeError) as exc:
+        except (ClientError, TimeoutError, ValueError) as exc:
             status = exc.status if isinstance(exc, ClientResponseError) else None
             logger.warning(
                 "Admin could not evaluate permissions (%s, HTTP status %s)",
