@@ -4,6 +4,7 @@ from pathlib import Path
 
 from apolo_events_client import EventsClientConfig
 from apolo_kube_client import KubeClientAuthType, KubeConfig
+from neuro_admin_client import parse_admin_base_url
 from yarl import URL
 
 from .config import (
@@ -38,29 +39,13 @@ class EnvironConfigFactory:
         )
 
     def _create_admin_url(self) -> URL | None:
-        value = self._environ.get("NP_SECRETS_PLATFORM_ADMIN_URL", "")
+        value = self._environ.get("NP_SECRETS_PLATFORM_ADMIN_URL")
         if not value:
             return None
-
-        msg = (
-            "NP_SECRETS_PLATFORM_ADMIN_URL must be an HTTP(S) URL "
-            "without credentials, a query, or a fragment."
-        )
         try:
-            url = URL(value)
-            if (
-                url.scheme not in {"http", "https"}
-                or not url.host
-                or url.raw_user is not None
-                or url.raw_password is not None
-                or "?" in value
-                or "#" in value
-            ):
-                raise ValueError(msg)
-            url.port
-        except ValueError:
-            raise ValueError(msg) from None
-        return url
+            return parse_admin_base_url(value)
+        except ValueError as exc:
+            raise ValueError(f"NP_SECRETS_PLATFORM_ADMIN_URL: {exc}") from None
 
     def _create_server(self) -> ServerConfig:
         host = self._environ.get("NP_SECRETS_API_HOST", ServerConfig.host)
