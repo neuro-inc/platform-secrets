@@ -34,7 +34,33 @@ class EnvironConfigFactory:
             kube=self._create_kube(),
             cluster_name=cluster_name,
             events=self._create_events(cluster_name),
+            admin_url=self._create_admin_url(),
         )
+
+    def _create_admin_url(self) -> URL | None:
+        value = self._environ.get("NP_SECRETS_PLATFORM_ADMIN_URL", "")
+        if not value:
+            return None
+
+        msg = (
+            "NP_SECRETS_PLATFORM_ADMIN_URL must be an HTTP(S) URL "
+            "without credentials, a query, or a fragment."
+        )
+        try:
+            url = URL(value)
+            if (
+                url.scheme not in {"http", "https"}
+                or not url.host
+                or url.raw_user is not None
+                or url.raw_password is not None
+                or "?" in value
+                or "#" in value
+            ):
+                raise ValueError(msg)
+            url.port
+        except ValueError:
+            raise ValueError(msg) from None
+        return url
 
     def _create_server(self) -> ServerConfig:
         host = self._environ.get("NP_SECRETS_API_HOST", ServerConfig.host)

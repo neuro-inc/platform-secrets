@@ -57,6 +57,7 @@ def test_create_custom(cert_authority_path: str, token_path: str) -> None:
         "NP_SECRETS_API_PORT": 8080,
         "NP_SECRETS_PLATFORM_AUTH_URL": "http://platformauthapi/api/v1",
         "NP_SECRETS_PLATFORM_AUTH_TOKEN": "platform-auth-token",
+        "NP_SECRETS_PLATFORM_ADMIN_URL": "http://platform-admin:8080/apis/admin/v1",
         "NP_SECRETS_K8S_API_URL": "https://localhost:8443",
         "NP_SECRETS_K8S_AUTH_TYPE": "token",
         "NP_SECRETS_K8S_CA_PATH": cert_authority_path,
@@ -88,7 +89,41 @@ def test_create_custom(cert_authority_path: str, token_path: str) -> None:
         ),
         cluster_name="default",
         events=None,
+        admin_url=URL("http://platform-admin:8080/apis/admin/v1"),
     )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "platform-admin:8080/apis/admin/v1",
+        "http://example.test?",
+        "http://example.test#",
+        "http://user:password@example.test",
+        "http://example.test:bad",
+    ],
+)
+def test_create_rejects_invalid_admin_url(value: str) -> None:
+    environ = {
+        "NP_SECRETS_PLATFORM_AUTH_URL": "-",
+        "NP_SECRETS_PLATFORM_AUTH_TOKEN": TOKEN,
+        "NP_SECRETS_K8S_API_URL": "https://localhost:8443",
+        "NP_SECRETS_PLATFORM_ADMIN_URL": value,
+    }
+    with pytest.raises(ValueError, match="NP_SECRETS_PLATFORM_ADMIN_URL") as exc:
+        EnvironConfigFactory(environ).create()
+    assert value not in str(exc.value)
+
+
+def test_admin_requires_authentication() -> None:
+    environ = {
+        "NP_SECRETS_PLATFORM_AUTH_URL": "-",
+        "NP_SECRETS_PLATFORM_AUTH_TOKEN": TOKEN,
+        "NP_SECRETS_K8S_API_URL": "https://localhost:8443",
+        "NP_SECRETS_PLATFORM_ADMIN_URL": "https://admin.example.test",
+    }
+    with pytest.raises(ValueError, match="Platform Auth URL"):
+        EnvironConfigFactory(environ).create()
 
 
 def test_create_with_events() -> None:

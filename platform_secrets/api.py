@@ -19,9 +19,9 @@ from aiohttp.web import (
 from aiohttp.web_urldispatcher import AbstractRoute
 from aiohttp_security import check_authorized
 from apolo_kube_client import KubeClientSelector
+from neuro_admin_client import AdminClient
 from neuro_auth_client import (
     AuthClient,
-    ClientSubTreeViewRoot,
     Permission,
     User,
     check_permissions,
@@ -34,6 +34,7 @@ from platform_secrets import __version__
 from .config import Config
 from .config_factory import EnvironConfigFactory
 from .identity import untrusted_user
+from .permissions import AdminPermissions
 from .project_deleter import ProjectDeleter
 from .service import (
     Secret,
@@ -56,6 +57,7 @@ CONFIG_KEY = aiohttp.web.AppKey("config", Config)
 API_V1_APP_KEY = aiohttp.web.AppKey("api_v1_app", aiohttp.web.Application)
 SECRETS_APP_KEY = aiohttp.web.AppKey("secrets_app", aiohttp.web.Application)
 AUTH_CLIENT_KEY = aiohttp.web.AppKey("auth_client", AuthClient)
+ADMIN_PERMISSIONS_KEY = aiohttp.web.AppKey("admin_permissions", AdminPermissions)
 SERVICE_KEY = aiohttp.web.AppKey("service", Service)
 
 
@@ -136,20 +138,21 @@ class SecretsApiHandler:
             "owner": secret.project_name,
         }
 
-    def _check_secret_read_perm(
-        self, secret: Secret, tree: ClientSubTreeViewRoot
-    ) -> bool:
-        return tree.allows(self._get_secret_read_perm(secret))
+    async def _check_write_permission(
+        self, request: Request, project_name: str, org_name: str
+    ) -> None:
+        permission = self._get_secrets_write_perm(project_name, org_name)
+        if admin := self._app.get(ADMIN_PERMISSIONS_KEY):
+            await admin.check(await check_authorized(request), permission)
+        else:
+            await check_permissions(request, [permission])
 
     async def handle_post(self, request: Request) -> Response:
         payload = await request.json()
         payload = secret_request_validator.check(payload)
         org_name = payload["org_name"]
         project_name = payload["project_name"]
-        await check_permissions(
-            request,
-            [self._get_secrets_write_perm(project_name, org_name)],
-        )
+        await self._check_write_permission(request, project_name, org_name)
         secret = Secret(
             key=payload["key"],
             value=payload["value"],
@@ -166,17 +169,28 @@ class SecretsApiHandler:
         payload = org_project_validator.check(request.query)
         org_name = payload["org_name"]
         project_name = payload["project_name"]
-        tree = await self._auth_client.get_permissions_tree(
-            username, self._secret_cluster_uri
-        )
-
-        secrets = [
-            secret
-            for secret in await self._service.get_all_secrets(
-                org_name=org_name, project_name=project_name
+        admin = self._app.get(ADMIN_PERMISSIONS_KEY)
+        if admin is None:
+            tree = await self._auth_client.get_permissions_tree(
+                username, self._secret_cluster_uri
             )
-            if self._check_secret_read_perm(secret, tree)
-        ]
+        secrets = await self._service.get_all_secrets(
+            org_name=org_name, project_name=project_name
+        )
+        if admin is None:
+            secrets = [
+                secret
+                for secret in secrets
+                if tree.allows(self._get_secret_read_perm(secret))
+            ]
+        else:
+            permissions = [self._get_secret_read_perm(secret) for secret in secrets]
+            missing = await admin.get_missing(username, permissions, for_listing=True)
+            secrets = [
+                secret
+                for secret, permission in zip(secrets, permissions, strict=True)
+                if permission not in missing
+            ]
         resp_payload = [self._convert_secret_to_payload(secret) for secret in secrets]
         resp_payload = secret_list_response_validator.check(resp_payload)
         return json_response(resp_payload)
@@ -195,14 +209,15 @@ class SecretsApiHandler:
             project_name=project_name,
         )
 
-        tree = await self._auth_client.get_permissions_tree(
-            username, self._secret_cluster_uri
-        )
-        if not self._check_secret_read_perm(secret, tree):
-            await check_permissions(
-                request,
-                [self._get_secret_read_perm(secret)],
+        permission = self._get_secret_read_perm(secret)
+        if admin := self._app.get(ADMIN_PERMISSIONS_KEY):
+            await admin.check(username, permission)
+        else:
+            tree = await self._auth_client.get_permissions_tree(
+                username, self._secret_cluster_uri
             )
+            if not tree.allows(permission):
+                await check_permissions(request, [permission])
 
         try:
             secret = await self._service.get_secret(secret)
@@ -219,10 +234,7 @@ class SecretsApiHandler:
         payload = org_project_validator.check(request.query)
         org_name = payload["org_name"]
         project_name = payload["project_name"]
-        await check_permissions(
-            request,
-            [self._get_secrets_write_perm(project_name, org_name)],
-        )
+        await self._check_write_permission(request, project_name, org_name)
         secret_key = request.match_info["key"]
         secret_key = secret_key_validator.check(secret_key)
         secret = Secret(
@@ -281,6 +293,17 @@ async def create_app(config: Config) -> aiohttp.web.Application:
             await setup_security(
                 app=app, auth_client=auth_client, auth_scheme=AuthScheme.BEARER
             )
+
+            if config.admin_url is not None:
+                admin_client = await exit_stack.enter_async_context(
+                    AdminClient(
+                        base_url=config.admin_url,
+                        service_token=config.platform_auth.token,
+                    )
+                )
+                app[SECRETS_APP_KEY][ADMIN_PERMISSIONS_KEY] = AdminPermissions(
+                    admin_client
+                )
 
             logger.info("Initializing Kubernetes client")
             kube_client_selector = await exit_stack.enter_async_context(

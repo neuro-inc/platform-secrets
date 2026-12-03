@@ -27,6 +27,8 @@ secretsNamespace: default
 platform:
   clusterName: ""
   authUrl: https://staging.neu.ro
+  # Set this URL to use Platform Admin for permission checks. Clear it to use Platform Auth.
+  adminUrl: ""
   eventsUrl: http://platform-events:8080/apis/events
   token: {}
 
