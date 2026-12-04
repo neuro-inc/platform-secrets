@@ -24,3 +24,8 @@ class Config:
     kube: KubeConfig
     cluster_name: str
     events: EventsClientConfig | None
+    admin_url: URL | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.admin_url is not None and self.platform_auth.url is None:
+            raise ValueError("Admin permissions require a Platform Auth URL.")
