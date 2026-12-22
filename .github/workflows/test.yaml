@@ -10,7 +10,7 @@ jobs:
     - name: Checkout commit
       uses: actions/checkout@v7
     - name: Set up Python and Poetry
-      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.0
+      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.1
       with:
         poetry-version: '2.4.1'
     - name: Install dependencies
@@ -27,7 +27,7 @@ jobs:
     - name: Checkout commit
       uses: actions/checkout@v7
     - name: Set up Python and Poetry
-      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.0
+      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.1
       with:
         poetry-version: '2.4.1'
     - name: Install dependencies
@@ -51,7 +51,7 @@ jobs:
     - name: Checkout commit
       uses: actions/checkout@v7
     - name: Set up Python and Poetry
-      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.0
+      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.1
       with:
         poetry-version: '2.4.1'
     - name: Install dependencies
@@ -89,7 +89,7 @@ jobs:
     - name: Checkout commit
       uses: actions/checkout@v7
     - name: Set up Python and Poetry
-      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.0
+      uses: neuro-inc/reuse/.github/actions/setup-python-poetry@v26.12.1
       with:
         poetry-version: '2.4.1'
     - name: Install dependencies
