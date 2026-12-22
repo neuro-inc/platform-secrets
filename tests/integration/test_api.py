@@ -847,3 +847,47 @@ class TestApi:
             resp_payload = await resp.json()
             assert resp_payload == {"error": mock.ANY}
             assert "does not match pattern" in resp_payload["error"]
+
+    async def test_other_project_cannot_access_stored_secret(
+        self,
+        secrets_api: SecretsApiEndpoints,
+        client: aiohttp.ClientSession,
+        regular_user_factory: Callable[..., Awaitable[_User]],
+        project_name: str,
+        org_name: str,
+    ) -> None:
+        project = {"org_name": org_name, "project_name": project_name}
+        owner = await regular_user_factory(**project)
+        other = await regular_user_factory(
+            org_name=org_name, project_name=random_name()
+        )
+        key = random_name()
+        payload = {**project, "key": key, "value": "dGVzdA=="}
+        endpoint = secrets_api.endpoint
+        item = f"{endpoint}/{key}"
+        async with client.post(endpoint, headers=owner.headers, json=payload) as resp:
+            assert resp.status == HTTPCreated.status_code, await resp.text()
+        try:
+            async with client.get(
+                endpoint, headers=other.headers, params=project
+            ) as resp:
+                assert resp.status == HTTPOk.status_code, await resp.text()
+                assert await resp.json() == []
+            async with client.get(item, headers=other.headers, params=project) as resp:
+                assert resp.status == HTTPForbidden.status_code, await resp.text()
+            async with client.post(
+                endpoint, headers=other.headers, json=payload | {"value": "bmV3"}
+            ) as resp:
+                assert resp.status == HTTPForbidden.status_code, await resp.text()
+            async with client.delete(
+                item, headers=other.headers, params=project
+            ) as resp:
+                assert resp.status == HTTPForbidden.status_code, await resp.text()
+            async with client.get(item, headers=owner.headers, params=project) as resp:
+                assert resp.status == HTTPOk.status_code, await resp.text()
+                assert (await resp.json())["value"] == payload["value"]
+        finally:
+            async with client.delete(
+                item, headers=owner.headers, params=project
+            ) as resp:
+                assert resp.status == HTTPNoContent.status_code, await resp.text()
