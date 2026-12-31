@@ -1,0 +1,10 @@
+{
+  "source_revision": "bcc61415b8d5506663fc1109995cf20b4d0fc14a",
+  "chart_version": "26.12.0-dev.53006238704",
+  "charts": [
+    {
+      "name": "platform-secrets",
+      "sha256": "93d367840a2754c4056a90df0c52370a2949cfaef28514a448390b56a566a9f0"
+    }
+  ]
+}

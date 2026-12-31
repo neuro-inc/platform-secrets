@@ -1,0 +1,9 @@
+apiVersion: v2
+appVersion: 26.12.0-dev.53006238704
+dependencies:
+- name: k8s-resources
+  repository: https://neuro-inc.github.io/helm-charts
+  version: 1.0.1
+description: A Helm chart for platform-secrets service
+name: platform-secrets
+version: 26.12.0-dev.53006238704
